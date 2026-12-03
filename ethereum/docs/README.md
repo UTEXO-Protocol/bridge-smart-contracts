@@ -229,6 +229,36 @@ total liquidity and consume only source-chain limits. Direct token donations do
 not increase accounted liquidity. `effectiveAvailableOutflow(chainId)` combines
 liquidity, per-chain/global buckets and rolling limits for physical releases.
 
+### Changing commission settings
+
+Bridge reads the commission from CM when a deposit executes and when a release
+executes, not when the backend quotes it. A change while payments are in
+progress therefore breaks them:
+
+- The backend prepares an RGB mint for a fixed net amount. If the commission
+  changes before the user's deposit, the net amount differs, the backend refuses
+  the deposit, nothing is minted, and the funds have to be returned by hand.
+- A release is charged by the rule in force when it executes, so the user gets
+  another payout than the one quoted.
+
+This applies to `setCommissionRule`, `setGlobalDefaults` and `setWitnessFee`,
+and to a change of an amount floor that goes with them. Make such a change only
+in a maintenance window:
+
+1. Put the application into maintenance, so that no new operation starts, and
+   pause deposits with `PauseInflow`.
+2. Wait until no payment is in progress. Every prepared mint is completed or
+   past its deposit deadline, and no burn waits for its release. Keep the
+   backend running: it has to finish these operations.
+3. Change the commission through `AdminExecuteCommissionManager`.
+4. Check the new quote for a deposit and for a release.
+5. Resume deposits with `UnpauseInflow`, then end the maintenance.
+
+Do not use the emergency pause for this. It also blocks releases, so burns in
+progress cannot finish ([Governance and pause](#governance-and-pause)). The
+pause, the unpause and the CM calls are federation proposals with a timelock,
+so plan the window with those delays.
+
 ### Governance and pause
 
 Enclave and federation signer addresses must be disjoint. Each set needs 2–20
